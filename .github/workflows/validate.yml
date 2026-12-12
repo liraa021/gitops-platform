@@ -1,0 +1,219 @@
+name: Validate GitOps Platform
+
+on:
+  pull_request:
+    paths:
+      - 'platform/**'
+      - 'apps/**'
+      - 'infra/**'
+      - 'bootstrap/**'
+      - '.github/workflows/validate.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'platform/**'
+      - 'apps/**'
+      - 'infra/**'
+      - 'bootstrap/**'
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+env:
+  KUBECONFORM_VERSION: "0.6.7"
+  KUSTOMIZE_VERSION: "5.4.3"
+  HELM_VERSION: "3.14.4"
+  KYVERNO_VERSION: "1.11.3"
+  TRIVY_VERSION: "0.55.0"
+
+jobs:
+  kubeconform:
+    name: Kubeconform (K8s Manifest Validation)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Kubeconform
+        run: |
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/v${{ env.KUBECONFORM_VERSION }}/kubeconform-linux-amd64.tar.gz" | tar xz
+          sudo mv kubeconform /usr/local/bin/
+
+      - name: Validate Kustomize Builds
+        run: |
+          # Valida todos os kustomization.yaml em platform/ e apps/
+          find platform apps -name "kustomization.yaml" -exec dirname {} \; | sort -u | while read dir; do
+            echo "=== Validating $dir ==="
+            kustomize build "$dir" | kubeconform -strict -ignore-missing-schemas -kubernetes-version 1.29.0 -summary || exit 1
+          done
+
+      - name: Validate Bootstrap Manifests
+        run: |
+          find bootstrap -name "*.yaml" -not -path "*/overlays/*" | head -20 | while read file; do
+            kubeconform -strict -ignore-missing-schemas -kubernetes-version 1.29.0 "$file" || exit 1
+          done
+
+  kustomize:
+    name: Kustomize Build Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Kustomize
+        run: |
+          curl -sSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${{ env.KUSTOMIZE_VERSION }}/kustomize_v${{ env.KUSTOMIZE_VERSION }}_linux_amd64.tar.gz" | tar xz
+          sudo mv kustomize /usr/local/bin/
+
+      - name: Build All Kustomizations
+        run: |
+          find platform apps -name "kustomization.yaml" -exec dirname {} \; | sort -u | while read dir; do
+            echo "=== Building $dir ==="
+            kustomize build "$dir" > /dev/null || exit 1
+          done
+
+  helm:
+    name: Helm Lint & Template
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Lint Helm Charts
+        run: |
+          find platform -name "Chart.yaml" -exec dirname {} \; | sort -u | while read dir; do
+            echo "=== Linting $dir ==="
+            helm lint "$dir" || exit 1
+          done
+
+      - name: Template Helm Charts (dry-run)
+        run: |
+          find platform -name "Chart.yaml" -exec dirname {} \; | sort -u | while read dir; do
+            echo "=== Templating $dir ==="
+            helm template test-release "$dir" --namespace test --dry-run > /dev/null || exit 1
+          done
+
+  kyverno:
+    name: Kyverno Policy Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Kyverno
+        run: |
+          curl -sSL "https://github.com/kyverno/kyverno/releases/download/v${{ env.KYVERNO_VERSION }}/kyverno-cli_v${{ env.KYVERNO_VERSION }}_linux_x86_64.tar.gz" | tar xz
+          sudo mv kyverno /usr/local/bin/
+
+      - name: Test Kyverno Policies
+        run: |
+          if [ -d "platform/kyverno" ]; then
+            kyverno test platform/kyverno/ || exit 1
+          fi
+
+  trivy-config:
+    name: Trivy Config Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Trivy Config Scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'config'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-config.sarif'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '1'
+
+      - name: Upload Trivy Config SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
+
+  checkov:
+    name: Checkov (Terraform/IaC in infra/)
+    runs-on: ubuntu-latest
+    if: github.repository != 'liraa021/gitops-platform' || always()
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: ./infra
+          framework: terraform
+          output_format: sarif
+          output_file_path: checkov-infra.sarif
+          quiet: true
+
+      - name: Upload Checkov SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: checkov-infra.sarif
+          category: checkov-infra
+
+  integration-test:
+    name: Integration Test (Kind Cluster)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.labels.*.name contains 'test-integration'
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Kind
+        uses: helm/kind-action@v1.10.0
+        with:
+          config: bootstrap/kind-config.yaml
+
+      - name: Setup kubectl
+        run: |
+          kubectl cluster-info
+
+      - name: Bootstrap ArgoCD (Local Overlay)
+        run: |
+          kubectl apply -k bootstrap/argocd/overlays/local
+          kubectl wait --for=condition=available --timeout=300s deployment/argocd-server -n argocd
+
+      - name: Bootstrap Flux (Local Overlay)
+        run: |
+          # Requer GITHUB_TOKEN com permissão repo
+          flux bootstrap github \
+            --owner=liraa021 \
+            --repository=gitops-platform \
+            --branch=main \
+            --path=bootstrap/flux/overlays/local \
+            --personal \
+            --token-auth
+
+      - name: Wait for Flux Reconciliation
+        run: |
+          flux reconcile kustomization flux-system --with-source --timeout=5m
+
+      - name: Validate Platform Components
+        run: |
+          kubectl get pods -n kube-system -l k8s-app=cilium
+          kubectl get pods -n cert-manager
+          kubectl get pods -n external-dns
+          kubectl get pods -n monitoring
+          kubectl get sealedsecrets -A
+
+      - name: Test Sample App Deployment
+        run: |
+          kubectl apply -k apps/sample-app/overlays/dev
+          kubectl wait --for=condition=available --timeout=120s deployment/sample-app -n sample-app-dev
+          kubectl get httproute -n sample-app-dev

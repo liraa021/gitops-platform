@@ -1,0 +1,56 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: sample-app-staging
+
+resources:
+  - ../../base
+
+namePrefix: staging-
+
+images:
+  - name: ghcr.io/liraa021/sample-app
+    newTag: staging-latest
+
+replicas:
+  - name: sample-app
+    count: 2
+
+patches:
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: LOG_LEVEL
+          value: "info"
+    target:
+      kind: Deployment
+      labelSelector: app=sample-app
+
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: "100m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: "128Mi"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/cpu
+        value: "500m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: "512Mi"
+    target:
+      kind: Deployment
+      labelSelector: app=sample-app
+
+configMapGenerator:
+  - name: sample-app-config
+    behavior: merge
+    literals:
+      - ENVIRONMENT=staging
+      - FEATURE_FLAGS=new-ui
+
+commonLabels:
+  environment: staging
+  team: backend

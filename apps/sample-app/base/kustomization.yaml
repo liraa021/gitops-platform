@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: sample-app
+
+resources:
+  - deployment.yaml
+  - service.yaml
+  - httproute.yaml
+
+commonLabels:
+  app: sample-app
+  managed-by: kustomize
+
+images:
+  - name: ghcr.io/liraa021/sample-app
+    newTag: v1.0.0
+
+configMapGenerator:
+  - name: sample-app-config
+    literals:
+      - LOG_LEVEL=info
+      - METRICS_ENABLED=true
+
+secretGenerator:
+  - name: sample-app-secrets
+    literals:
+      - DATABASE_URL=postgresql://user:pass@postgres:5432/sample
+    type: Opaque
+
+# Common annotations for all resources
+commonAnnotations:
+  gitops.jenkins-x.io/pipeline: 'gitops-platform'

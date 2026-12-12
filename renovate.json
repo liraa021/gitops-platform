@@ -1,0 +1,70 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":enableVulnerabilityAlerts",
+    ":prConcurrentLimit10"
+  ],
+  "packageRules": [
+    {
+      "description": "Helm charts - group platform dependencies",
+      "matchManagers": ["helmv3"],
+      "matchPackageNames": ["cilium", "cert-manager", "external-dns", "argo-cd", "flux*", "kyverno", "sealed-secrets", "trivy-operator", "prometheus*", "grafana*", "loki", "tempo", "mimir", "pyroscope", "opentelemetry-collector"],
+      "groupName": "platform-helm-charts",
+      "schedule": ["after 10pm on monday"],
+      "automerge": false
+    },
+    {
+      "description": "Helm charts - auto-merge patch for non-critical",
+      "matchManagers": ["helmv3"],
+      "matchUpdateTypes": ["patch"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Kustomize - update bases and overlays",
+      "matchManagers": ["kustomize"],
+      "schedule": ["after 10pm on monday"],
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "GitHub Actions - pin to SHA",
+      "matchManagers": ["github-actions"],
+      "schedule": ["after 10pm on sunday"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Container images - critical platform images",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["cilium/cilium", "jetstack/cert-manager*", "bitnami/sealed-secrets*", "aquasec/trivy*", "grafana/*", "prom/*"],
+      "groupName": "critical-container-images",
+      "schedule": ["after 10pm on tuesday"],
+      "automerge": false
+    },
+    {
+      "description": "Renovate itself",
+      "matchPackageNames": ["renovate"],
+      "automerge": true
+    }
+  ],
+  "helmv3": {
+    "fileMatch": ["**/Chart.yaml", "**/Chart.yml"]
+  },
+  "kustomize": {
+    "fileMatch": ["**/kustomization.yaml", "**/kustomization.yml"]
+  },
+  "github-actions": {
+    "fileMatch": [".github/workflows/**/*.yml", ".github/workflows/**/*.yaml"]
+  },
+  "dockerfile": {
+    "fileMatch": ["**/Dockerfile", "**/Dockerfile.*"]
+  },
+  "prCreation": "not-pending",
+  "branchPrefix": "renovate/",
+  "commitMessagePrefix": "chore(deps): ",
+  "labels": ["dependencies", "renovate"]
+}

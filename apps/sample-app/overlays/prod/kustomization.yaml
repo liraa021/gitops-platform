@@ -1,0 +1,76 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: sample-app-prod
+
+resources:
+  - ../../base
+
+namePrefix: prod-
+
+images:
+  - name: ghcr.io/liraa021/sample-app
+    newTag: v1.0.0
+
+replicas:
+  - name: sample-app
+    count: 3
+
+patches:
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: LOG_LEVEL
+          value: "warn"
+    target:
+      kind: Deployment
+      labelSelector: app=sample-app
+
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: "200m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: "256Mi"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/cpu
+        value: "1000m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: "1Gi"
+    target:
+      kind: Deployment
+      labelSelector: app=sample-app
+
+  - patch: |-
+      - op: add
+        path: /spec/template/spec/affinity
+        value:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  labelSelector:
+                    matchExpressions:
+                      - key: app
+                        operator: In
+                        values:
+                          - sample-app
+                  topologyKey: kubernetes.io/hostname
+    target:
+      kind: Deployment
+      labelSelector: app=sample-app
+
+configMapGenerator:
+  - name: sample-app-config
+    behavior: merge
+    literals:
+      - ENVIRONMENT=production
+      - FEATURE_FLAGS=stable
+
+commonLabels:
+  environment: prod
+  team: backend
+  criticality: high
