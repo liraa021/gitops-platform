@@ -1,293 +1,275 @@
-# GitOps Platform — ArgoCD + Flux Side-by-Side
+# GitOps Platform
 
-[![Kubernetes](https://img.shields.io/badge/Kubernetes-1.29+-326CE5?logo=kubernetes&logoColor=white)]()
-[![ArgoCD](https://img.shields.io/badge/ArgoCD-2.10+-EF7B4D?logo=argocd&logoColor=white)]()
-[![Flux](https://img.shields.io/badge/Flux-2.5+-42A5F5?logo=flux&logoColor=white)]()
-[![Helm](https://img.shields.io/badge/Helm-3.14+-0F1689?logo=helm&logoColor=white)]()
-[![Kustomize](https://img.shields.io/badge/Kustomize-5.4+-FFFFFF?logo=kustomize&logoColor=white)]()
-[![Cilium](https://img.shields.io/badge/Cilium-1.15+-0096D6?logo=cilium&logoColor=white)]()
+[![ArgoCD](https://img.shields.io/badge/ArgoCD-2.9+-EF7B4D?logo=argocd)](https://argoproj.github.io/)
+[![Flux](https://img.shields.io/badge/Flux-2.3+-3765AF?logo=flux)](https://fluxcd.io/)
+[![Cilium](https://img.shields.io/badge/Cilium-1.15+-0069AD?logo=cilium)](https://cilium.io/)
+[![Kyverno](https://img.shields.io/badge/Kyverno-1.11+-6B46C1?logo=kyverno)](https://kyverno.io/)
+[![Build Status](https://github.com/liraa021/gitops-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/liraa021/gitops-platform/actions)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Plataforma GitOps production-ready** — Bootstrap automatizado (Kind/EKS), App-of-Apps, SealedSecrets/SOPS, Renovate, Image Automation, Gateway API + Cilium + Cert-Manager + External-DNS, multi-cluster (hub-spoke), supply chain security (Cosign, SBOM, Kyverno).
+**Enterprise GitOps Platform with ArgoCD + Flux side-by-side, Cilium CNI, Cert-Manager, External-DNS, Gateway API, Kyverno, SealedSecrets, and Renovate.**
 
----
+A production-ready GitOps platform implementing multi-cluster management, progressive delivery, policy enforcement, and developer self-service patterns.
 
-## 🏗️ Arquitetura
+## ✨ Features
 
-```mermaid
-graph TB
-    subgraph GIT[Git Repository]
-        APPS[apps/]
-        INFRA[infra/]
-        PLATFORM[platform/]
-    end
-    
-    subgraph BOOTSTRAP[Bootstrap Cluster]
-        ARGOCD[ArgoCD]
-        FLUX[Flux Controllers]
-    end
-    
-    subgraph PLATFORM_CLUSTER[Platform Cluster]
-        ARGOCD_APP[ArgoCD App-of-Apps]
-        FLUX_KUST[Flux Kustomizations]
-        CILIUM[Cilium CNI]
-        CERTMGR[Cert-Manager]
-        EXT_DNS[External-DNS]
-        GW_API[Gateway API]
-    end
-    
-    subgraph WORKLOAD_CLUSTERS[Workload Clusters]
-        PROD[Prod Cluster]
-        STAGING[Staging Cluster]
-        DEV[Dev Cluster]
-    end
-    
-    GIT -->|Push| BOOTSTRAP
-    BOOTSTRAP -->|Reconcile| PLATFORM_CLUSTER
-    PLATFORM_CLUSTER -->|Manage| WORKLOAD_CLUSTERS
-    
-    ARGOCD_APP -->|App-of-Apps| WORKLOAD_CLUSTERS
-    FLUX_KUST -->|Kustomize| WORKLOAD_CLUSTERS
+| Component | Version | Purpose |
+|---|---|---|
+| **ArgoCD** | 2.9+ | GitOps continuous delivery, application management |
+| **Flux** | 2.3+ | GitOps toolkit, kustomize controller, helm controller |
+| **Cilium** | 1.15+ | CNI, NetworkPolicy, Hubble observability, L7 policy |
+| **Cert-Manager** | 1.14+ | Automated TLS certificate management (Let's Encrypt, Vault) |
+| **External-DNS** | 0.14+ | DNS synchronization from K8s resources to Route53/Cloudflare |
+| **Gateway API** | 1.1+ | Standardized ingress/egress traffic management |
+| **Kyverno** | 1.11+ | Policy-as-Code: admission, validation, mutation, generation |
+| **SealedSecrets** | 0.26+ | Git-safe secret encryption with kubeseal |
+| **Renovate** | 37+ | Automated dependency updates for manifests, Helm, Docker |
+
+## 🏗️ Architecture
+
 ```
-
----
-
-## 📦 Componentes da Plataforma
-
-| Componente | Versão | Propósito | Configuração |
-|------------|--------|-----------|--------------|
-| **ArgoCD** | 2.10+ | GitOps declarativo, App-of-Apps, SSO (Dex/OIDC), RBAC, Notifications | Helm + Kustomize |
-| **Flux Toolkit** | 2.5+ | Source Controller, Kustomize Controller, Helm Controller, Notification Controller, Image Automation/Reflector | Flux manifests |
-| **Cilium** | 1.15+ | CNI, NetworkPolicy, Hubble, L7 visibility, BGP, Egress Gateway | Helm values |
-| **Cert-Manager** | 1.14+ | Certificados TLS (Let's Encrypt, ACME), cert-manager.io API | Helm + ClusterIssuer |
-| **External-DNS** | 0.14+ | Sincroniza Services/Ingresses → Route53/Cloudflare | Helm + txtOwnerId |
-| **Gateway API** | 1.1+ | GatewayClass, Gateway, HTTPRoute, GRPCRoute, TLSRoute | Cilium Gateway API |
-| **SealedSecrets** | 0.26+ | Criptografia de secrets no Git (controller + kubeseal) | Helm + keypair |
-| **SOPS + age** | 3.8+ | Criptografia de arquivos (valores, kubeconfigs) | .sops.yaml + age keys |
-| **Renovate** | 38+ | Atualização automática de deps (container images, Helm charts, GitHub Actions) | renovate.json |
-| **Kyverno** | 1.11+ | Policy-as-Code (validate, mutate, generate), CIS, Pod Security Standards | ClusterPolicies |
-| **Cosign/Sigstore** | 2.2+ | Assinatura/verificação de imagens, SBOM attestation | keyless (OIDC) |
-| **Trivy Operator** | 0.18+ | Scanner nativo Kubernetes (vuln, config, secrets, RBAC) | Operator + CRDs |
-
----
+┌─────────────────────────────────────────────────────────────────┐
+                        Git Repository                             
+├─────────────────────────────────────────────────────────────────┤
+│  apps/                    │  platform/                          │
+│  ├── sample-app/          │  ├── argocd-apps/                   │
+│  │   ├── base/            │  ├── cert-manager/                  │
+│  │   ├── overlays/        │  ├── cilium/                        │
+│  │   │   ├── dev/         │  ├── external-dns/                  │
+│  │   │   ├── staging/     │  ├── flux-kustomizations/           │
+│  │   │   └── prod/        │  │   ├── infra/                    │
+│  │   └── kustomization.yaml│  │   ├── observability/            │
+│                            │  │   ├── security/                 │
+│  bootstrap/                │  │   └── workloads/                │
+│  ├── argocd/              │  ├── gateway-api/                   │
+│  │   ├── base/            │  ├── kyverno/                       │
+│  │   └── overlays/        │  ├── sealed-secrets/                │
+│  └── flux/                │  └── trivy-operator/                │
+│      ├── base/            └─────────────────────────────────────┘
+│      └── overlays/
+└─────────────────────────────────────────────────────────────────┘
+```
 
 ## 🚀 Quick Start
 
-### 1. Bootstrap Local (Kind)
+### Prerequisites
+
+- Kubernetes 1.28+ cluster(s)
+- kubectl, helm, kustomize, flux, argocd CLI
+- Cloud provider credentials (AWS/GCP/Azure)
+
+### Bootstrap Platform
+
 ```bash
-# Pré-reqs: kind, kubectl, helm, flux, argocd, cosign, kubeseal
+# 1. Clone repository
 git clone https://github.com/liraa021/gitops-platform.git
 cd gitops-platform
 
-# Cria cluster Kind com config custom (extra port mappings, containerd config)
-kind create cluster --config=bootstrap/kind-config.yaml
+# 2. Bootstrap Flux (management cluster)
+cd bootstrap/flux
+kustomize build overlays/prod | kubectl apply -f -
 
-# Instala ArgoCD (namespace argocd)
-kubectl apply -k bootstrap/argocd/overlays/local
+# 3. Bootstrap ArgoCD (workload clusters)
+cd ../argocd
+kustomize build overlays/prod | kubectl apply -f -
 
-# Instala Flux (namespace flux-system)
-flux bootstrap github \
-  --owner=liraa021 \
-  --repository=gitops-platform \
-  --branch=main \
-  --path=bootstrap/flux/overlays/local \
-  --personal
+# 3. Deploy platform components
+cd ../../platform
+# Deploy in order: Cilium → Cert-Manager → External-DNS → Kyverno → SealedSecrets
+kustomize build cilium | kubectl apply -f -
+kustomize build cert-manager | kubectl apply -f -
+kustomize build external-dns | kubectl apply -f -
+kustomize build kyverno | kubectl apply -f -
+kustomize build sealed-secrets | kubectl apply -f -
 
-# Verifica
-kubectl get pods -n argocd
-kubectl get pods -n flux-system
+# 4. Deploy sample application
+cd ../../apps/sample-app
+kustomize build overlays/prod | kubectl apply -f -
 ```
 
-### 2. Bootstrap EKS (Produção)
-```bash
-# Pré-reqs: AWS CLI, eksctl, kubectl, helm
-# 1. Cria cluster EKS (managed node groups, IRSA, VPC CNI)
-eksctl create cluster -f bootstrap/eks/cluster.yaml
+## 📁 Project Structure
 
-# 2. Configura OIDC Provider para IRSA
-eksctl utils associate-iam-oidc-provider --cluster=prod --approve
-
-# 3. Bootstrap ArgoCD + Flux (mesmo processo, apontando para overlays/prod)
-kubectl apply -k bootstrap/argocd/overlays/prod
-flux bootstrap github ... --path=bootstrap/flux/overlays/prod
-```
-
-### 3. Estrutura de Diretórios
 ```
 gitops-platform/
-├── bootstrap/                 # Bootstrap do cluster (Kind/EKS)
-│   ├── kind-config.yaml
-│   ├── argocd/
-│   │   ├── base/             # HelmRelease + Kustomization base
-│   │   └── overlays/
-│   │       ├── local/        # Dev local (Kind)
-│   │       ├── prod/         # Produção (EKS)
-│   │       └── staging/
-│   ├── flux/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml              # CI for manifests
+│       ├── validate.yml        # Kustomize/Helm validation
+│       └── renovate.yml        # Dependency updates
+├── apps/
+│   └── sample-app/             # Example application
+│       ├── base/               # Base kustomization
+│       │   ├── deployment.yaml
+│       │   ├── service.yaml
+│       │   ├── httproute.yaml  # Gateway API
+│       │   └── kustomization.yaml
+│       └── overlays/
+│           ├── dev/
+│           ├── staging/
+│           └── prod/
+├── bootstrap/
+│   ├── argocd/                 # ArgoCD bootstrap
 │   │   ├── base/
 │   │   └── overlays/
-│   └── eks/
-│       └── cluster.yaml
-├── platform/                  # Componentes da plataforma (instalados via GitOps)
-│   ├── argocd-apps/          # App-of-Apps ArgoCD
-│   │   ├── root-app.yaml     # App raiz que aponta para apps/*
-│   │   ├── infra-app.yaml    # Infra: Cilium, Cert-Manager, External-DNS, GW API
-│   │   ├── security-app.yaml # Security: Kyverno, Trivy Operator, SealedSecrets
-│   │   ├── observability-app.yaml # Prometheus, Grafana, Loki, Tempo
-│   │   └── workload-apps/    # Apps de workload (por namespace/equipe)
-│   ├── flux-kustomizations/  # Flux Kustomizations equivalentes
-│   │   ├── infra/
-│   │   ├── security/
-│   │   ├── observability/
-│   │   └── workloads/
-│   ├── cilium/
+│   └── flux/                   # Flux bootstrap
+│       ├── base/
+│       └── overlays/
+├── docs/
+│   └── runbooks/
+├── infra/                      # Infrastructure as Code (Terraform)
+│   ├── iam/
+│   ├── rds/
+│   └── s3/
+├── platform/                   # Platform components
+│   ├── argocd-apps/            # ArgoCD Application resources
 │   ├── cert-manager/
+│   ├── cilium/
 │   ├── external-dns/
+│   ├── flux-kustomizations/    # Flux Kustomization resources
+│   │   ├── infra/
+│   │   ├── observability/
+│   │   ├── security/
+│   │   └── workloads/
 │   ├── gateway-api/
 │   ├── kyverno/
 │   ├── sealed-secrets/
 │   └── trivy-operator/
-├── apps/                      # Aplicações de exemplo (workloads)
-│   ├── sample-app/
-│   │   ├── base/             # Deployment, Service, Ingress/HTTPRoute
-│   │   ├── overlays/
-│   │   │   ├── dev/
-│   │   │   ├── staging/
-│   │   │   └── prod/
-│   │   └── kustomization.yaml
-│   └── ...
-├── infra/                     # Infraestrutura gerenciada via GitOps (Crossplane, ACK, etc)
-│   ├── rds/
-│   ├── s3/
-│   └── iam/
-├── .github/
-│   └── workflows/
-│       ├── validate.yml      # Kubeconform, Kustomize build, Helm lint, Kyverno test
-│       ├── argocd-sync.yml   # Trigger ArgoCD sync via API
-│       ├── flux-reconcile.yml # Trigger Flux reconcile
-│       ├── image-update.yml  # Renovate PR automation
-│       └── dr-drill.yml      # Disaster Recovery drill (schedule)
-├── docs/
-│   ├── architecture.md
-│   ├── bootstrap-guide.md
-│   ├── disaster-recovery.md
-│   ├── secret-management.md
-│   └── runbooks/
-└── renovate.json
+├── renovate.json
+└── README.md
 ```
 
----
+## 🛡️ Policy-as-Code with Kyverno
 
-## 🔐 Gestão de Secrets
-
-### SealedSecrets (ArgoCD/Flux)
-```bash
-# 1. Gera keypair (uma vez por cluster)
-kubeseal --fetch-cert --controller-name=sealed-secrets --controller-namespace=sealed-secrets > pub-cert.pem
-
-# 2. Cria secret criptografado
-kubectl create secret generic my-secret \
-  --namespace=my-app \
-  --from-literal=password='supersecret' \
-  --dry-run=client -o yaml | \
-kubeseal --cert=pub-cert.pem --format=yaml > sealed-secret.yaml
-
-# 3. Commit sealed-secret.yaml no Git (seguro)
-```
-
-### SOPS + age (Arquivos de config)
 ```yaml
-# .sops.yaml
-creation_rules:
-  - path_regex: .*\.yaml$
-    age: >-
-      age1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-    encrypted_regex: '^(data|stringData)$'
+# platform/kyverno/policies/restrict-latest-tag.yaml
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-latest-tag
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: require-image-tag
+      match:
+        any:
+          - resources:
+              kinds: [Pod, Deployment, StatefulSet, DaemonSet, Job, CronJob]
+      validate:
+        message: "Image tag 'latest' is not allowed"
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest"
 ```
 
----
+## 🔐 Secrets Management with SealedSecrets
 
-## 🔄 Renovate (Dependabot Alternative)
+```bash
+# Install kubeseal
+brew install kubeseal
+
+# Encrypt secret
+kubectl create secret generic my-secret \
+  --from-literal=password=supersecret \
+  --dry-run=client -o yaml | \
+  kubeseal --format=yaml > sealed-secret.yaml
+
+# Apply sealed secret (safe to commit to Git)
+kubectl apply -f sealed-secret.yaml
+```
+
+## 🔄 Progressive Delivery with ArgoCD
+
+```yaml
+# apps/sample-app/overlays/prod/argocd-application.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sample-app-prod
+  namespace: argocd
+spec:
+  project: production
+  source:
+    repoURL: https://github.com/liraa021/gitops-platform
+    targetRevision: main
+    path: apps/sample-app/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sample-app
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+```
+
+## 🛡️ Security & Compliance
+
+- **Cilium NetworkPolicy**: L3/L4/L7 network policies, mTLS
+- **Kyverno**: Admission control, pod security standards, image verification
+- **SealedSecrets**: Git-safe secret encryption
+- **Trivy Operator**: Continuous vulnerability scanning
+- **Renovate**: Automated dependency updates
+- **cosign**: Image signing and verification
+
+## 📊 Observability
+
+- **Cilium Hubble**: Service map, flow logs, metrics
+- **Gateway API**: Standardized traffic management
+- **Prometheus/Grafana**: Metrics, dashboards, alerting
+- **Loki**: Log aggregation
+- **Tempo**: Distributed tracing
+
+## 🔄 Renovate Configuration
 
 ```json
 // renovate.json
 {
-  "extends": ["config:recommended", ":enableVulnerabilityAlerts"],
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:base",
+    ":disableRateLimiting",
+    ":prConcurrencyLimit(10)"
+  ],
   "packageRules": [
     {
-      "matchManagers": ["helmv3", "kustomize", "github-actions"],
-      "groupName": "platform-dependencies",
-      "schedule": ["every weekend"],
-      "automerge": true,
-      "automergeType": "pr",
-      "platformAutomerge": true
-    },
-    {
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["*/argocd", "*/cilium", "*/cert-manager", "*/prometheus*"],
-      "groupName": "critical-images",
-      "schedule": ["after 10pm on monday"],
-      "automerge": false
+      "matchManagers": ["kustomize", "helm", "dockerfile"],
+      "groupName": "kubernetes-dependencies",
+      "schedule": ["before 5am on monday"]
     }
   ],
-  "kubernetes": {
-    "fileMatch": ["**/kustomization.yaml", "**/Chart.yaml"]
+  "kustomize": {
+    "fileMatch": ["**/kustomization.yaml"]
   }
 }
 ```
 
----
+## 📄 License
 
-## 🧪 CI/CD (GitHub Actions)
+MIT License - see [LICENSE](LICENSE) for details.
 
-| Workflow | Trigger | Validações |
-|----------|---------|------------|
-| `validate` | PR, push | `kubeconform` (strict, ignore missing schemas), `kustomize build`, `helm lint`, `helm template`, `kyverno test`, `trivy config` |
-| `argocd-sync` | Manual, schedule | Trigger sync via ArgoCD API (requires token) |
-| `flux-reconcile` | Manual, schedule | `flux reconcile kustomization` via CLI |
-| `image-update` | Renovate PR | Auto-merge se testes passam, update Kustomize/Helm image tags |
-| `dr-drill` | Schedule (mensal) | Simula falha de cluster, restaura do backup (Velero), valida RTO/RPO |
+## 👤 Author
 
----
+**Rodrigo Lira** — Cloud Engineer | Platform Engineer | SRE
+- LinkedIn: [linkedin.com/in/liraa021](https://linkedin.com/in/liraa021)
+- Email: rodrigolira94@gmail.com
+- GitHub: [@liraa021](https://github.com/liraa021)
 
-## 📋 Disaster Recovery
+## 🙏 Acknowledgments
 
-- **Velero** para backup/restore de recursos Kubernetes + volumes (CSI snapshots)
-- **Schedule**: Diário (resources), Horário (volumes críticos)
-- **RTO Target**: < 30 min | **RPO Target**: < 1 hr
-- **Drill Mensal**: Workflow `dr-drill` automatizado + runbook
-- **Documentação**: `docs/disaster-recovery.md` + `docs/runbooks/dr-drill.md`
-
----
-
-## 📚 Documentação
-
-- [Guia de Bootstrap](docs/bootstrap-guide.md)
-- [Arquitetura](docs/architecture.md)
-- [Gestão de Secrets](docs/secret-management.md)
-- [Disaster Recovery](docs/disaster-recovery.md)
-- [Runbooks](docs/runbooks/)
-
----
-
-## 🤝 Contribuindo
-
-```bash
-# 1. Validação local
-make validate  # kubeconform + kustomize + helm + kyverno
-
-# 2. Test Kind cluster
-make kind-up && make bootstrap-local && make test-integration
-
-# 3. PR com descrição + ADR se arquitetural
-```
-
----
-
-## 📄 Licença
-
-MIT — veja [LICENSE](LICENSE).
-
----
-
-> **Mantido por [Rodrigo Lira](https://github.com/liraa021)** — Cloud DevSecOps Engineer.  
-> *Issues e PRs bem-vindos. Para dúvidas de arquitetura, abra Discussion.*
+- [ArgoCD](https://argoproj.github.io/) — GitOps continuous delivery
+- [Flux](https://fluxcd.io/) — GitOps toolkit
+- [Cilium](https://cilium.io/) — eBPF-based networking
+- [Kyverno](https://kyverno.io/) — Policy-as-Code
+- [SealedSecrets](https://github.com/bitnami-labs/sealed-secrets) — Secret encryption
+- [Cert-Manager](https://cert-manager.io/) — TLS automation
+- [Renovate](https://renovatebot.com/) — Dependency automation
